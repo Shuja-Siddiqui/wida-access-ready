@@ -9,7 +9,6 @@ import {
   SESSION_LABEL,
   SESSION_QUESTION,
   sessionScrollArea,
-  type SessionDomainKey,
   type SessionTheme,
 } from "./session-ui-styles";
 
@@ -33,10 +32,8 @@ interface SpeakingSessionViewProps {
   sttError: string;
   onStartRecording: () => void;
   onStopRecording: () => void;
-  speakTaskSession: (domain: SessionDomainKey, data: Record<string, unknown>) => void;
   speakFeedback: (text: string) => void;
   onStopSpeaking: () => void;
-  speaking: boolean;
   onContinueProduction: () => void;
   onRetryProduction: () => void;
   qIdx: number;
@@ -208,10 +205,8 @@ export function SpeakingSessionView({
   sttError,
   onStartRecording,
   onStopRecording,
-  speakTaskSession,
   speakFeedback,
   onStopSpeaking,
-  speaking,
   onContinueProduction,
   onRetryProduction,
   qIdx,
@@ -230,9 +225,6 @@ export function SpeakingSessionView({
         <SessionTaskCard
           domain="speaking"
           data={data}
-          speakTaskSession={speakTaskSession}
-          onStopSpeaking={onStopSpeaking}
-          speaking={speaking}
         />
       }
       className="flex-1 min-h-0"

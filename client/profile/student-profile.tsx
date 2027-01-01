@@ -3,26 +3,17 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetStudentQueryKey,
   useUpdateStudent,
-  UpdateStudentBodyGradeBand,
 } from "@/api-generated";
 import { useUser } from "@/contexts/user-context";
 import { PageContainer } from "@/components/page-container";
 import { PageHeader } from "@/components/page-header";
 import { LoadingScreen } from "@/components/loading-screen";
 import { AppInput } from "@/components/app-input";
-import { AppSelect } from "@/components/app-select";
 import { useToast } from "@/hooks/use-toast";
 import { AvatarUpload } from "@/profile/components/avatar-upload";
 import { ProfilePageShell } from "@/profile/components/profile-page-shell";
-import { Mail, Target, Loader2 } from "lucide-react";
+import { GraduationCap, Mail, Target, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-const GRADE_OPTIONS = [
-  { value: UpdateStudentBodyGradeBand["K-2"], label: "Grades K-2" },
-  { value: UpdateStudentBodyGradeBand["3-5"], label: "Grades 3-5" },
-  { value: UpdateStudentBodyGradeBand["6-8"], label: "Grades 6-8" },
-  { value: UpdateStudentBodyGradeBand["9-12"], label: "Grades 9-12" },
-];
 
 export function StudentProfile({ studentId }: { studentId: string }) {
   const queryClient = useQueryClient();
@@ -32,13 +23,11 @@ export function StudentProfile({ studentId }: { studentId: string }) {
   const updateStudent = useUpdateStudent();
 
   const [name, setName] = useState("");
-  const [gradeBand, setGradeBand] = useState<string>("");
   const [homeLanguage, setHomeLanguage] = useState("");
 
   useEffect(() => {
     if (student) {
       setName(student.name);
-      setGradeBand(student.gradeBand);
       setHomeLanguage(student.homeLanguage ?? "");
     }
   }, [student]);
@@ -49,7 +38,6 @@ export function StudentProfile({ studentId }: { studentId: string }) {
 
   const dirty =
     name.trim() !== student.name ||
-    gradeBand !== student.gradeBand ||
     (homeLanguage.trim() || "") !== (student.homeLanguage ?? "");
 
   const handleSave = async () => {
@@ -62,7 +50,6 @@ export function StudentProfile({ studentId }: { studentId: string }) {
         studentId,
         data: {
           name: name.trim(),
-          gradeBand: gradeBand as UpdateStudentBodyGradeBand,
           homeLanguage: homeLanguage.trim() || undefined,
         },
       });
@@ -113,6 +100,7 @@ export function StudentProfile({ studentId }: { studentId: string }) {
         }
         lockedDetails={[
           { icon: Mail, label: "Email", value: student.email || "Not set" },
+          { icon: GraduationCap, label: "Grade band", value: student.gradeBand ? `Grades ${student.gradeBand}` : "Not set" },
           { icon: Target, label: "State assessment", value: student.stateAssessment },
         ]}
         footer={
@@ -137,14 +125,6 @@ export function StudentProfile({ studentId }: { studentId: string }) {
           id="profile-name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-        />
-
-        <AppSelect
-          label="Grade band"
-          id="profile-grade"
-          value={gradeBand}
-          onChange={setGradeBand}
-          options={GRADE_OPTIONS}
         />
 
         <AppInput

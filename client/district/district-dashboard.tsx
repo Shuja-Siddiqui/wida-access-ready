@@ -10,7 +10,9 @@ import {
   Plus,
   Shield,
   UserCircle,
+  Pencil,
 } from "lucide-react";
+import { StudentFormDialog } from "@/teacher/components/student-form-dialog";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { PageContainer } from "@/components/page-container";
@@ -56,10 +58,12 @@ function unassignedStudents(
 function DistrictStudentCard({
   student,
   onSelect,
+  onEdit,
   onActiveChange,
 }: {
   student: SchoolStudent & { guardianId?: string | null };
   onSelect: () => void;
+  onEdit: () => void;
   onActiveChange?: (isActive: boolean) => void;
 }) {
   const isActive = student.isActive ?? true;
@@ -84,6 +88,15 @@ function DistrictStudentCard({
             </>
           }
         />
+      </button>
+      <button
+        type="button"
+        onClick={onEdit}
+        title="Edit student"
+        aria-label={`Edit ${student.name}`}
+        className="shrink-0 w-9 h-9 rounded-xl border border-transparent hover:border-border/20 flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all"
+      >
+        <Pencil className="w-4 h-4" />
       </button>
       <MemberActiveToggle
         kind="student"
@@ -128,6 +141,7 @@ export default function DistrictDashboard() {
   }
 
   const [selectedSchool, setSelectedSchool] = useState<string | null>(null);
+  const [editingStudent, setEditingStudent] = useState<(SchoolStudent & { guardianId?: string | null }) | null>(null);
 
   useEffect(() => {
     if (ready && userType !== "district_admin") {
@@ -467,6 +481,7 @@ export default function DistrictDashboard() {
                                                   onSelect={() =>
                                                     setLocation(`/district/student/${student.id}`)
                                                   }
+                                                  onEdit={() => setEditingStudent(student)}
                                                   onActiveChange={(isActive) =>
                                                     patchStudentActive(student.id, isActive)
                                                   }
@@ -496,6 +511,7 @@ export default function DistrictDashboard() {
                                   key={student.id}
                                   student={student}
                                   onSelect={() => setLocation(`/district/student/${student.id}`)}
+                                  onEdit={() => setEditingStudent(student)}
                                   onActiveChange={(isActive) => patchStudentActive(student.id, isActive)}
                                 />
                               ))}
@@ -511,6 +527,20 @@ export default function DistrictDashboard() {
           </AnimatePresence>
         </div>
       )}
+      <StudentFormDialog
+        open={!!editingStudent}
+        onOpenChange={(open) => {
+          if (!open) setEditingStudent(null);
+        }}
+        student={editingStudent}
+        onSuccess={() => {
+          void invalidate();
+          if (selectedSchool) {
+            void queryClient.invalidateQueries({ queryKey: ["school-panel-students", selectedSchool] });
+          }
+          setEditingStudent(null);
+        }}
+      />
     </PageContainer>
   );
 }

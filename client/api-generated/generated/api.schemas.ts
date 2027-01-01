@@ -217,6 +217,18 @@ export interface UpdateStudentBody {
   name?: string;
   gradeBand?: UpdateStudentBodyGradeBand;
   homeLanguage?: string;
+  /**
+     * Staff/guardian only. Updates the student's login email. Required when setting a password for a student who does not yet have one.
+     * @nullable
+     */
+  email?: string | null;
+  /**
+     * Staff/guardian only. Sets a new login password for the student.
+     * @minLength 8
+     */
+  password?: string;
+  /** Staff/guardian only. Updates the student's current score for each language domain. */
+  scores?: EnterScoresBody;
   /** @nullable */
   avatarUrl?: string | null;
   /**
@@ -551,6 +563,17 @@ export interface Pathway {
   nudgeMessage: string;
 }
 
+/**
+ * When district_shared (demo flag), teachers see all district students; guardianId still reflects the single assigned teacher.
+ */
+export type TeacherDashboardRosterMode = typeof TeacherDashboardRosterMode[keyof typeof TeacherDashboardRosterMode];
+
+
+export const TeacherDashboardRosterMode = {
+  assigned: 'assigned',
+  district_shared: 'district_shared',
+} as const;
+
 export interface TeacherDashboard {
   teacherId: string;
   totalStudents: number;
@@ -559,7 +582,8 @@ export interface TeacherDashboard {
   stalledStudents: StudentWithProgress[];
   inactiveStudents: StudentWithProgress[];
   allStudents: StudentWithProgress[];
-  rosterMode?: "assigned" | "district_shared";
+  /** When district_shared (demo flag), teachers see all district students; guardianId still reflects the single assigned teacher. */
+  rosterMode?: TeacherDashboardRosterMode;
 }
 
 export type PlanPlanId = typeof PlanPlanId[keyof typeof PlanPlanId];

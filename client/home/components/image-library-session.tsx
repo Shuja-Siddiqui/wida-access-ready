@@ -16,6 +16,7 @@ import { useViewportPageLayout } from "@/components/app-layout";
 import { ItemCoachingCard, coachingSpeech, aiItemPassed, type ItemFeedbackPayload } from "./item-coaching-card";
 import { AnswerStepButtons } from "./answer-step-buttons";
 import { SessionTaskCard } from "./session-task-card";
+import { SessionVoiceBar } from "./listen-again-button";
 import { SessionResponsiveLayout } from "./session-responsive-layout";
 import { SessionWorkScroll } from "./session-work-scroll";
 import { SessionQuestionBlock } from "./session-question-block";
@@ -96,21 +97,19 @@ function pictureQuestionText(q: ImageLibraryQuestion): string {
 interface Props {
   data: ImageLibraryData;
   onComplete: (answers: AnswerRecord[]) => void;
-  speakListeningQuestion: (
+  preloadListeningQuestion: (
     data: Record<string, unknown>,
     questionIndex: number,
     questionText: string,
   ) => void;
-  speakTaskSession: (
-    domain: "listening",
-    data: Record<string, unknown>,
-    options?: { question?: string },
-  ) => void;
-  speakQuestion: (question: string, domain?: "listening") => void;
   speakFeedback: (text: string) => void;
+  preloadFeedback: (text: string) => void;
   isLoadingTts: boolean;
   isSpeaking: boolean;
+  isPaused: boolean;
+  isTtsReady: boolean;
   stopSpeaking: () => void;
+  onToggleAgentVoice: () => void;
   studentId?: string;
   sessionId?: string;
   level?: number;
@@ -178,13 +177,15 @@ function buildLibraryChoices(
 export function ImageLibrarySession({
   data,
   onComplete,
-  speakListeningQuestion,
-  speakTaskSession,
-  speakQuestion,
+  preloadListeningQuestion,
   speakFeedback,
+  preloadFeedback,
   isLoadingTts,
   isSpeaking,
+  isPaused,
+  isTtsReady,
   stopSpeaking,
+  onToggleAgentVoice,
   studentId,
   sessionId,
   level = 1,
@@ -228,9 +229,8 @@ export function ImageLibrarySession({
     || audioScript?.trim()
     || "Look at the picture below and listen carefully.";
 
-  // Auto-play passage + question whenever the active question changes.
-  // First question: reads the full passage then the question.
-  // Subsequent questions: reads only the new question (passage already heard).
+  // Preload passage + question whenever the active question changes.
+  // First question: passage then the question. Later questions: the new stem.
   useEffect(() => {
     const listenKey = `tap:${qIdx}`;
     if (spokenListenKeyRef.current === listenKey) return;
@@ -248,10 +248,7 @@ export function ImageLibrarySession({
 
     spokenListenKeyRef.current = listenKey;
 
-    speakListeningQuestion(taskPayload, qIdx, questionText);
-    // Small delay so isSpeaking/isLoadingTts have time to flip before the
-    // unlock watcher checks them
-    const t = setTimeout(() => setAudioStarted(true), 300);
+    preloadListeningQuestion(taskPayload, qIdx, questionText);
 
     // Build fresh choices for each object-tap question (box_tap mode only)
     if (currentQ?.type === "image_object_tap" && !isTextChoice) {
@@ -259,7 +256,6 @@ export function ImageLibrarySession({
     }
 
     return () => {
-      clearTimeout(t);
       if (spokenListenKeyRef.current === listenKey) {
         spokenListenKeyRef.current = null;
       }
@@ -267,18 +263,24 @@ export function ImageLibrarySession({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qIdx]);
 
-  // Hard timeout — unlock after 5 s regardless of TTS state (covers network / no-audio)
   useEffect(() => {
-    const t = setTimeout(() => setAudioPlayed(true), 5000);
-    return () => clearTimeout(t);
-  }, [qIdx]);
+    if (isSpeaking) setAudioStarted(true);
+  }, [isSpeaking]);
 
-  // Unlock as soon as audio actually finishes (only after it started loading)
+  // If voice fails to load, unlock after 5 s so the student is not stuck.
   useEffect(() => {
-    if (audioStarted && !isSpeaking && !isLoadingTts) {
+    const t = setTimeout(() => {
+      if (!isLoadingTts && !isTtsReady) setAudioPlayed(true);
+    }, 5000);
+    return () => clearTimeout(t);
+  }, [qIdx, isLoadingTts, isTtsReady]);
+
+  // Unlock as soon as the student has played the loaded voice through.
+  useEffect(() => {
+    if (audioStarted && !isSpeaking && !isLoadingTts && !isPaused) {
       setAudioPlayed(true);
     }
-  }, [audioStarted, isSpeaking, isLoadingTts]);
+  }, [audioStarted, isSpeaking, isLoadingTts, isPaused]);
 
   // Scroll the feedback + action buttons into view when they appear so the
   // student always sees "Try Again" on mobile without having to scroll.
@@ -376,22 +378,6 @@ export function ImageLibrarySession({
     };
   }, [showFeedback, itemIsCorrect, studentId, currentQuestionKey, questionText, yesNoAnswer, tappedLabel, level, passageText, request, data.imageDescription, tagKey]);
 
-  function handleReplay() {
-    stopSpeaking();
-    setAudioStarted(false);
-    setAudioPlayed(false);
-    setTimeout(() => {
-      const taskPayload = {
-        passage: passageText,
-        keyUse,
-        imageDescription: data.imageDescription,
-        tags: data.tags,
-      };
-      speakListeningQuestion(taskPayload, qIdx, questionText);
-      setTimeout(() => setAudioStarted(true), 300);
-    }, 100);
-  }
-
   function handleBoxTap(label: string) {
     if (showFeedback || !currentQ || !canTap) return;
     const correct = labelsMatch(label, currentQ.targetLabel);
@@ -482,17 +468,17 @@ export function ImageLibrarySession({
   const isLastQuestion = qIdx >= questions.length - 1;
 
   const listenHint = currentQ?.type === "image_yes_no"
-    ? "Listen to the story — then agree or disagree"
+    ? "Tap Play, listen to the story, then agree or disagree"
     : isTextChoice
-      ? "Listen to the story — then choose the correct answer"
-      : "Listen to the story — then tap the correct object";
+      ? "Tap Play, listen to the story, then choose the correct answer"
+      : "Tap Play, listen to the story, then tap the correct object";
 
   const feedbackFooter = showFeedback ? (
     <div ref={feedbackRef} className="space-y-3">
       <ItemCoachingCard
         feedback={coach}
         loading={coachLoading}
-        speakText={speakFeedback}
+        speakText={preloadFeedback}
         stopSpeaking={stopSpeaking}
         nextAction={nextAction}
         isLast={isLastQuestion}
@@ -640,7 +626,14 @@ export function ImageLibrarySession({
   );
 
   return (
-    <div className="flex flex-1 min-h-0 w-full flex-col py-2 sm:py-3">
+    <div className="flex flex-1 min-h-0 w-full flex-col pb-2 sm:pb-3">
+      <SessionVoiceBar
+        speaking={isSpeaking}
+        paused={isPaused}
+        loading={isLoadingTts}
+        onToggle={onToggleAgentVoice}
+        resetKey={qIdx}
+      />
       <SessionResponsiveLayout
         domain="listening"
         referenceLabel="Picture"
@@ -656,27 +649,15 @@ export function ImageLibrarySession({
               imageDescription: data.imageDescription,
               tags: data.tags,
             }}
-            speakTaskSession={speakTaskSession}
-            onListen={handleReplay}
-            onStopSpeaking={stopSpeaking}
-            speaking={isSpeaking}
           />
 
-          {audioActive && (
+          {!audioPlayed && (
             <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-muted-foreground">
               {listenHint}
             </motion.p>
           )}
 
-          <SessionQuestionBlock
-            index={qIdx}
-            listenToQuestion={() => {
-              stopSpeaking();
-              if (questionText) speakQuestion(questionText, "listening");
-            }}
-            questionSpeaking={isSpeaking}
-            onStopQuestionSpeech={stopSpeaking}
-          >
+          <SessionQuestionBlock index={qIdx}>
             <AnimatePresence mode="wait">
               <motion.div
                 key={qIdx}

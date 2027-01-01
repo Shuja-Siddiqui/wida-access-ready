@@ -27,14 +27,27 @@ export type SpeechSegment = {
 
 export { unlockAudioPlayback } from "@/lib/unlock-audio-playback";
 
+type CachedSegment = {
+  blob: Blob;
+  delivery: SpeechDelivery;
+};
+
 export interface UseTextToSpeechReturn {
   isSupported: boolean;
   isSpeaking: boolean;
+  isPaused: boolean;
+  isReady: boolean;
   /** True while the server-generated audio is being fetched, before playback starts. */
   isLoading: boolean;
   speak: (text: string, delivery?: SpeechDelivery) => void;
   /** Play segments in order — coaching (teacher) vs passage (content) voices. */
   speakSequence: (segments: SpeechSegment[], onComplete?: () => void) => void;
+  /** Fetch and cache audio without playing it. */
+  preloadSequence: (segments: SpeechSegment[], onComplete?: () => void) => void;
+  playLoaded: () => void;
+  pause: () => void;
+  resume: () => void;
+  toggle: () => void;
   stop: () => void;
 }
 
@@ -46,6 +59,8 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}): UseTextTo
   const { onEnd, rate: defaultRate } = options;
 
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isReady, setIsReady] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [azureAvailable, setAzureAvailable] = useState<boolean | null>(null);
 
@@ -57,6 +72,16 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}): UseTextTo
   const mountedRef = useRef(true);
   const pendingSequenceRef = useRef<SpeechSegment[] | null>(null);
   const pendingOnCompleteRef = useRef<(() => void) | undefined>(undefined);
+  const pendingModeRef = useRef<"play" | "preload">("play");
+  const cachedSequenceRef = useRef<CachedSegment[]>([]);
+  const cachedOnCompleteRef = useRef<(() => void) | undefined>(undefined);
+  const playWhenReadyRef = useRef(false);
+  const pausedRef = useRef(false);
+  const sequenceActiveRef = useRef(false);
+  const loadingRef = useRef(false);
+  const toggleLockRef = useRef(false);
+  const pendingPlayResolveRef = useRef<(() => void) | null>(null);
+  const pauseWaitersRef = useRef<Array<() => void>>([]);
 
   const getAudio = useCallback(() => {
     if (!audioRef.current) {
@@ -80,22 +105,36 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}): UseTextTo
   // is why short coaching like "Tap Next" used to play in the system voice.
   useEffect(() => {
     const unlock = () => {
-      const audio = getAudio();
+      // Use a throwaway player so the first Play click cannot pause the
+      // real speech element while this unlock gesture is still settling.
+      const audio = new Audio();
       audio.muted = true;
       void audio
         .play()
         .then(() => {
           audio.pause();
-          audio.currentTime = 0;
-          audio.muted = false;
+          audio.src = "";
         })
-        .catch(() => {
-          audio.muted = false;
-        });
+        .catch(() => undefined);
     };
     window.addEventListener("pointerdown", unlock, { once: true });
     return () => window.removeEventListener("pointerdown", unlock);
   }, [getAudio]);
+
+  const flushPauseWaiters = useCallback(() => {
+    const waiters = pauseWaitersRef.current;
+    pauseWaitersRef.current = [];
+    waiters.forEach((resumeWait) => resumeWait());
+  }, []);
+
+  const waitWhilePaused = useCallback((myRequestId: number) => {
+    if (!pausedRef.current || requestIdRef.current !== myRequestId) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      pauseWaitersRef.current.push(resolve);
+    });
+  }, []);
 
   const cleanupSrc = useCallback(() => {
     const audio = audioRef.current;
@@ -110,6 +149,18 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}): UseTextTo
       URL.revokeObjectURL(audioUrlRef.current);
       audioUrlRef.current = null;
     }
+    const settlePlay = pendingPlayResolveRef.current;
+    pendingPlayResolveRef.current = null;
+    settlePlay?.();
+    flushPauseWaiters();
+  }, [flushPauseWaiters]);
+
+  const resetPlaybackFlags = useCallback(() => {
+    pausedRef.current = false;
+    sequenceActiveRef.current = false;
+    playWhenReadyRef.current = false;
+    setIsPaused(false);
+    setIsSpeaking(false);
   }, []);
 
   useEffect(() => {
@@ -154,13 +205,25 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}): UseTextTo
           return;
         }
 
+        loadingRef.current = false;
         setIsLoading(false);
         const url = URL.createObjectURL(blob);
         audioUrlRef.current = url;
         const audio = getAudio();
+        let settled = false;
         const finish = () => {
+          if (settled) return;
+          if (pausedRef.current && requestIdRef.current === myRequestId) return;
+          settled = true;
+          pendingPlayResolveRef.current = null;
           setIsSpeaking(false);
           cleanupSrc();
+          resolve();
+        };
+        pendingPlayResolveRef.current = () => {
+          if (settled) return;
+          settled = true;
+          pendingPlayResolveRef.current = null;
           resolve();
         };
         audio.onended = finish;
@@ -170,10 +233,69 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}): UseTextTo
             ? (defaultRate ?? PASSAGE_PLAYBACK_RATE)
             : COACHING_PLAYBACK_RATE;
         audio.src = url;
+        pausedRef.current = false;
+        setIsPaused(false);
         setIsSpeaking(true);
-        void audio.play().catch(finish);
+        void audio.play().catch(() => {
+          // Pausing rejects the play() promise in some browsers. Keep the
+          // current segment so Play can resume instead of starting a new call.
+          if (pausedRef.current) return;
+          finish();
+        });
       }),
     [cleanupSrc, defaultRate, getAudio],
+  );
+
+  const playCachedSequence = useCallback(
+    async (myRequestId: number) => {
+      const queue = cachedSequenceRef.current;
+      if (queue.length === 0) return;
+      if (sequenceActiveRef.current) return;
+
+      sequenceActiveRef.current = true;
+      setIsLoading(false);
+      setIsReady(true);
+
+      for (let i = 0; i < queue.length; i++) {
+        if (requestIdRef.current !== myRequestId) return;
+        await waitWhilePaused(myRequestId);
+        if (requestIdRef.current !== myRequestId) return;
+        const segment = queue[i];
+        await playBlob(segment.blob, segment.delivery, myRequestId);
+      }
+
+      if (requestIdRef.current !== myRequestId) return;
+      sequenceActiveRef.current = false;
+      setIsSpeaking(false);
+      setIsPaused(false);
+      pausedRef.current = false;
+      onEndRef.current?.();
+      cachedOnCompleteRef.current?.();
+    },
+    [playBlob, waitWhilePaused],
+  );
+
+  const cacheSequence = useCallback(
+    async (
+      queue: SpeechSegment[],
+      myRequestId: number,
+      onComplete?: () => void,
+    ): Promise<boolean> => {
+      const cached: CachedSegment[] = [];
+      for (const segment of queue) {
+        if (requestIdRef.current !== myRequestId) return false;
+        const blob = await fetchSegmentBlob(segment, myRequestId);
+        if (requestIdRef.current !== myRequestId) return false;
+        if (blob) cached.push({ blob, delivery: segment.delivery });
+      }
+      cachedSequenceRef.current = cached;
+      cachedOnCompleteRef.current = onComplete;
+      loadingRef.current = false;
+      setIsLoading(false);
+      setIsReady(cached.length > 0);
+      return cached.length > 0;
+    },
+    [fetchSegmentBlob],
   );
 
   const speak = useCallback(
@@ -183,22 +305,36 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}): UseTextTo
 
       const myRequestId = ++requestIdRef.current;
       cleanupSrc();
+      resetPlaybackFlags();
+      cachedSequenceRef.current = [];
+      setIsReady(false);
+      loadingRef.current = true;
       setIsLoading(true);
       void fetchSegmentBlob({ text, delivery }, myRequestId).then((blob) => {
+        loadingRef.current = false;
         if (!blob || requestIdRef.current !== myRequestId) return;
+        cachedSequenceRef.current = [{ blob, delivery }];
+        cachedOnCompleteRef.current = undefined;
+        setIsReady(true);
+        sequenceActiveRef.current = true;
         void playBlob(blob, delivery, myRequestId).then(() => {
           if (requestIdRef.current !== myRequestId) return;
+          sequenceActiveRef.current = false;
           onEndRef.current?.();
         });
       });
     },
-    [azureAvailable, cleanupSrc, fetchSegmentBlob, playBlob],
+    [azureAvailable, cleanupSrc, fetchSegmentBlob, playBlob, resetPlaybackFlags],
   );
 
-  const speakSequence = useCallback(
-    (segments: SpeechSegment[], onComplete?: () => void) => {
+  const runSequence = useCallback(
+    (segments: SpeechSegment[], mode: "play" | "preload", onComplete?: () => void) => {
       const queue = segments.filter((s) => s.text.trim().length > 0);
       if (queue.length === 0) {
+        cachedSequenceRef.current = [];
+        setIsReady(false);
+        loadingRef.current = false;
+        setIsLoading(false);
         onComplete?.();
         return;
       }
@@ -207,67 +343,147 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}): UseTextTo
       if (azureAvailable === null) {
         pendingSequenceRef.current = queue;
         pendingOnCompleteRef.current = onComplete;
+        pendingModeRef.current = mode;
+        loadingRef.current = true;
         setIsLoading(true);
         return;
       }
 
       const myRequestId = ++requestIdRef.current;
       cleanupSrc();
+      resetPlaybackFlags();
+      cachedSequenceRef.current = [];
+      setIsReady(false);
+      loadingRef.current = true;
       setIsLoading(true);
 
       void (async () => {
-        let pendingFetch = fetchSegmentBlob(queue[0], myRequestId);
-
-        for (let i = 0; i < queue.length; i++) {
-          if (requestIdRef.current !== myRequestId) return;
-
-          const segment = queue[i];
-          const blob = await pendingFetch;
-          if (requestIdRef.current !== myRequestId) return;
-
-          if (i + 1 < queue.length) {
-            pendingFetch = fetchSegmentBlob(queue[i + 1], myRequestId);
-          }
-
-          if (!blob) continue;
-
-          await playBlob(blob, segment.delivery, myRequestId);
-        }
-
+        const loaded = await cacheSequence(queue, myRequestId, onComplete);
         if (requestIdRef.current !== myRequestId) return;
-        setIsLoading(false);
-        onEndRef.current?.();
-        onComplete?.();
+        if (!loaded) {
+          onComplete?.();
+          return;
+        }
+        if (mode === "play" || playWhenReadyRef.current) {
+          playWhenReadyRef.current = false;
+          await playCachedSequence(myRequestId);
+        }
       })();
     },
-    [azureAvailable, cleanupSrc, fetchSegmentBlob, playBlob],
+    [azureAvailable, cacheSequence, cleanupSrc, playCachedSequence, resetPlaybackFlags],
   );
+
+  const speakSequence = useCallback(
+    (segments: SpeechSegment[], onComplete?: () => void) => {
+      runSequence(segments, "play", onComplete);
+    },
+    [runSequence],
+  );
+
+  const preloadSequence = useCallback(
+    (segments: SpeechSegment[], onComplete?: () => void) => {
+      runSequence(segments, "preload", onComplete);
+    },
+    [runSequence],
+  );
+
+  const pause = useCallback(() => {
+    if (!sequenceActiveRef.current || pausedRef.current) return;
+    audioRef.current?.pause();
+    pausedRef.current = true;
+    setIsPaused(true);
+    setIsSpeaking(false);
+  }, []);
+
+  const resume = useCallback(() => {
+    const audio = audioRef.current;
+    if (!pausedRef.current || !audio) return;
+    pausedRef.current = false;
+    setIsPaused(false);
+    setIsSpeaking(true);
+    flushPauseWaiters();
+    if (audio.src) {
+      void audio.play().catch(() => {
+        pausedRef.current = true;
+        setIsPaused(true);
+        setIsSpeaking(false);
+      });
+    }
+  }, [flushPauseWaiters]);
+
+  const playLoaded = useCallback(() => {
+    if (pausedRef.current) {
+      resume();
+      return;
+    }
+    if (loadingRef.current) {
+      playWhenReadyRef.current = true;
+      return;
+    }
+    if (cachedSequenceRef.current.length === 0) return;
+    if (sequenceActiveRef.current) return;
+
+    const myRequestId = ++requestIdRef.current;
+    cleanupSrc();
+    resetPlaybackFlags();
+    void playCachedSequence(myRequestId);
+  }, [cleanupSrc, playCachedSequence, resetPlaybackFlags, resume]);
+
+  const toggle = useCallback(() => {
+    if (toggleLockRef.current) return;
+    toggleLockRef.current = true;
+    window.setTimeout(() => {
+      toggleLockRef.current = false;
+    }, 300);
+
+    if (pausedRef.current) {
+      resume();
+      return;
+    }
+    if (sequenceActiveRef.current) {
+      pause();
+      return;
+    }
+    playLoaded();
+  }, [pause, playLoaded, resume]);
 
   // Replay anything queued before Azure status was known.
   useEffect(() => {
     if (azureAvailable !== true || !pendingSequenceRef.current) return;
     const queue = pendingSequenceRef.current;
     const done = pendingOnCompleteRef.current;
+    const mode = pendingModeRef.current;
     pendingSequenceRef.current = null;
     pendingOnCompleteRef.current = undefined;
-    speakSequence(queue, done);
-  }, [azureAvailable, speakSequence]);
+    runSequence(queue, mode, done);
+  }, [azureAvailable, runSequence]);
 
   const stop = useCallback(() => {
     requestIdRef.current += 1;
     pendingSequenceRef.current = null;
     pendingOnCompleteRef.current = undefined;
+    cachedSequenceRef.current = [];
+    cachedOnCompleteRef.current = undefined;
     cleanupSrc();
-    setIsSpeaking(false);
+    resetPlaybackFlags();
+    setIsReady(false);
+    loadingRef.current = false;
     setIsLoading(false);
-  }, [cleanupSrc]);
+  }, [cleanupSrc, resetPlaybackFlags]);
 
   return {
     isSupported: azureAvailable !== false,
     isSpeaking,
+    isPaused,
+    isReady,
     isLoading,
     speak,
     speakSequence,
+    preloadSequence,
+    playLoaded,
+    pause,
+    resume,
+    toggle,
     stop,
   };
 }

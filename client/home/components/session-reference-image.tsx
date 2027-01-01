@@ -9,6 +9,7 @@ export function SessionReferenceImage({
   domain = "writing",
   label = "Reference",
   compact = false,
+  large = false,
   className,
 }: {
   url?: string | null;
@@ -16,6 +17,7 @@ export function SessionReferenceImage({
   domain?: SessionDomainKey;
   label?: string;
   compact?: boolean;
+  large?: boolean;
   className?: string;
 }) {
   if (!url && !visual) return null;
@@ -31,7 +33,9 @@ export function SessionReferenceImage({
             "overflow-hidden rounded-xl bg-muted/20 flex items-center justify-center",
             compact
               ? "min-h-[6.5rem] max-h-[min(20vh,10rem)] sm:max-h-[min(22vh,11rem)] lg:max-h-[min(24vh,12rem)]"
-              : "min-h-[11rem] max-h-[min(42vh,20rem)] lg:max-h-[min(52vh,28rem)]",
+              : large
+                ? "min-h-[14rem] max-h-[min(56vh,26rem)] lg:max-h-[min(72vh,36rem)]"
+                : "min-h-[11rem] max-h-[min(42vh,20rem)] lg:max-h-[min(52vh,28rem)]",
           )}
         >
           <img

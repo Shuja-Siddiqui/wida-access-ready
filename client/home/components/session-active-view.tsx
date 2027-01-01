@@ -12,6 +12,7 @@ import { SessionQuestionRenderer } from "./session-question-renderer";
 import { SessionQuestionBlock } from "./session-question-block";
 import { useSessionContext } from "../session-context";
 import { SESSION_THEMES, normalizeSessionDomain } from "./session-ui-styles";
+import { SessionVoiceBar } from "./listen-again-button";
 
 // ── Main component ───────────────────────────────────────────────────────────
 
@@ -26,8 +27,8 @@ export function SessionActiveView() {
     onAnswer, onAnswerNonMC, onStartRecording, onStopRecording, onSubmitWriting,
     sttSupported, sttTranscript, sttInterim, sttLevel, sttError,
     productionReview, onContinueProduction, onRetryProduction,
-    speakPassage, speakFeedback, speakTaskSession, speakQuestion, speakListeningQuestion,
-    onStopSpeaking, speaking, ttsLoading,
+    preloadFeedback,
+    onStopSpeaking, onToggleAgentVoice, speaking, paused, ttsLoading,
   } = useSessionContext();
 
   const content     = session.content;
@@ -39,6 +40,7 @@ export function SessionActiveView() {
   const hasTaskContent = Boolean(
     data.passage || data.audioScript || data.prompt || data.scaffold || data.sentenceFrame || data.sentence_frame,
   );
+  const listeningImageOnly = type === "listening" && Boolean(mediaUrl || data.visual);
   const isWriting      = type === "writing";
   const isSpeaking     = type === "speaking";
   const domainKey      = normalizeSessionDomain(type ?? activeDomain);
@@ -61,10 +63,18 @@ export function SessionActiveView() {
   return (
     <>
       <div className="flex flex-1 min-h-0 w-full flex-col">
+        <SessionVoiceBar
+          speaking={speaking}
+          paused={paused}
+          loading={ttsLoading}
+          onToggle={onToggleAgentVoice}
+          resetKey={qIdx}
+          listenLabel={type === "reading" ? "Hear instructions" : undefined}
+        />
         <div
           className={cn(
             "flex flex-1 min-h-0 w-full flex-col",
-            isWriting ? "py-1 sm:py-2" : domainKey === "reading" || domainKey === "listening" ? "py-2 sm:py-3" : "py-3 sm:py-4",
+            isWriting ? "pb-1 sm:pb-2" : "pb-2 sm:pb-3",
           )}
         >
           <AnimatePresence mode="wait">
@@ -101,10 +111,8 @@ export function SessionActiveView() {
                         }
                       : null
                   }
-                  speakTaskSession={speakTaskSession}
-                  speakFeedback={speakFeedback}
+                  speakFeedback={preloadFeedback}
                   onStopSpeaking={onStopSpeaking}
-                  speaking={speaking}
                   onContinueProduction={onContinueProduction}
                   onRetryProduction={onRetryProduction}
                   qIdx={qIdx}
@@ -137,10 +145,8 @@ export function SessionActiveView() {
                   sttError={sttError}
                   onStartRecording={onStartRecording}
                   onStopRecording={onStopRecording}
-                  speakTaskSession={speakTaskSession}
-                  speakFeedback={speakFeedback}
+                  speakFeedback={preloadFeedback}
                   onStopSpeaking={onStopSpeaking}
-                  speaking={speaking}
                   onContinueProduction={onContinueProduction}
                   onRetryProduction={onRetryProduction}
                   qIdx={qIdx}
@@ -151,43 +157,23 @@ export function SessionActiveView() {
                 domain={domainKey}
                 mediaUrl={mediaUrl}
                 visual={data.visual}
-                referenceLabel={type === "reading" ? "Picture" : "Reference"}
+                referenceLabel={type === "reading" || listeningImageOnly ? "Picture" : "Reference"}
                 referencePanel={
-                  hasTaskContent ? (
+                  hasTaskContent && !listeningImageOnly ? (
                     <SessionTaskCard
                       domain={domainKey}
                       data={data}
-                      speakTaskSession={speakTaskSession}
-                      onStopSpeaking={onStopSpeaking}
-                      speaking={speaking}
-                      listenLabel={
-                        type === "reading"
-                          ? "Hear instructions"
-                          : type === "listening"
-                            ? "Listen again"
-                            : undefined
-                      }
-                      onListen={() => {
-                        onStopSpeaking();
-                        if (type === "reading") {
-                          speakTaskSession("reading", data as Record<string, unknown>);
-                          return;
-                        }
-                        if (type === "listening") {
-                          speakListeningQuestion(
-                            data as Record<string, unknown>,
-                            qIdx,
-                            currentQ?.question?.trim() ?? "",
-                          );
-                          return;
-                        }
-                        speakTaskSession(domainKey, data as Record<string, unknown>);
-                      }}
                     />
                   ) : undefined
                 }
               >
               <SessionWorkScroll footer={<SessionFeedbackBar />}>
+              {listeningImageOnly && hasTaskContent && (
+                <SessionTaskCard
+                  domain="listening"
+                  data={data}
+                />
+              )}
               {domainKey === "reading" && questions.length > 0 && (
                 <ReadingQuestionsPanel
                   questions={questions}
@@ -201,16 +187,7 @@ export function SessionActiveView() {
               )}
 
               {type === "listening" && currentQ && (
-                <SessionQuestionBlock
-                  index={qIdx}
-                  listenToQuestion={() => {
-                    onStopSpeaking();
-                    const stem = currentQ.question?.trim() ?? "";
-                    if (stem) speakQuestion(stem, "listening");
-                  }}
-                  questionSpeaking={speaking}
-                  onStopQuestionSpeech={onStopSpeaking}
-                >
+                <SessionQuestionBlock index={qIdx}>
                   {renderQuestion(currentQ, "listening")}
                 </SessionQuestionBlock>
               )}

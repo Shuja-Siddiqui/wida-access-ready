@@ -4,8 +4,9 @@ import { useGetStudent, getGetStudentQueryKey } from "@/api-generated";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Calendar, AlertCircle, Mail, Loader2, CheckCircle2, Trash2 } from "lucide-react";
+import { Calendar, AlertCircle, Mail, Loader2, CheckCircle2, Trash2, Edit3 } from "lucide-react";
 import { DeleteStudentDialog } from "@/teacher/components/delete-student-dialog";
+import { StudentFormDialog } from "@/teacher/components/student-form-dialog";
 import { useApi, extractErrorMessage } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { MemberActiveToggle } from "./member-active-toggle";
@@ -29,6 +30,7 @@ export default function DistrictStudentDetail() {
   const queryClient = useQueryClient();
   const [verifying, setVerifying] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
 
   useEffect(() => {
     if (ready && userType !== "district_admin") setLocation("/");
@@ -93,15 +95,25 @@ export default function DistrictStudentDetail() {
           />
         }
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            className="shrink-0 text-destructive border-destructive/30 hover:bg-destructive/10 font-semibold rounded-xl"
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 className="w-4 h-4 mr-2" />
-            Delete student
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              className="shrink-0 font-semibold rounded-xl"
+              onClick={() => setEditOpen(true)}
+            >
+              <Edit3 className="w-4 h-4 mr-2" />
+              Update profile
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="shrink-0 text-destructive border-destructive/30 hover:bg-destructive/10 font-semibold rounded-xl"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              Delete student
+            </Button>
+          </div>
         }
       />
 
@@ -239,6 +251,15 @@ export default function DistrictStudentDetail() {
           * TELPAS proficiency levels are composite estimates based on continuous practice scoring.
         </p>
       )}
+
+      <StudentFormDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        student={student}
+        onSuccess={() => {
+          void queryClient.invalidateQueries({ queryKey: getGetStudentQueryKey(student.id) });
+        }}
+      />
     </PageContainer>
   );
 }

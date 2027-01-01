@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useParams, useLocation } from "wouter";
 import { motion } from "framer-motion";
-import { Flame, Star, Trash2, Calendar, AlertCircle } from "lucide-react";
+import { Flame, Star, Trash2, Calendar, AlertCircle, Edit3 } from "lucide-react";
+import { StudentFormDialog } from "@/teacher/components/student-form-dialog";
+import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DeleteStudentDialog } from "@/teacher/components/delete-student-dialog";
@@ -22,10 +24,12 @@ export default function PrincipalStudentDetail() {
   const [, setLocation] = useLocation();
   const { request } = useApi();
   const { toast } = useToast();
+  const { teacherId } = useAuth();
 
   const [detail, setDetail] = useState<StudentDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
 
   useEffect(() => {
     if (!studentId) return;
@@ -68,15 +72,25 @@ export default function PrincipalStudentDetail() {
             />
           }
           actions={
-            <Button
-              type="button"
-              variant="outline"
-              className="shrink-0 text-destructive border-destructive/30 hover:bg-destructive/10 font-semibold rounded-xl"
-              onClick={() => setDeleteOpen(true)}
-            >
-              <Trash2 className="w-4 h-4 mr-2" />
-              Delete student
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                className="shrink-0 font-semibold rounded-xl"
+                onClick={() => setEditOpen(true)}
+              >
+                <Edit3 className="w-4 h-4 mr-2" />
+                Update profile
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="shrink-0 text-destructive border-destructive/30 hover:bg-destructive/10 font-semibold rounded-xl"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="w-4 h-4 mr-2" />
+                Delete student
+              </Button>
+            </div>
           }
         />
       </motion.div>
@@ -156,6 +170,16 @@ export default function PrincipalStudentDetail() {
           </CardContent>
         </Card>
       )}
+
+      <StudentFormDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        teacherId={teacherId ?? undefined}
+        student={student}
+        onSuccess={() => {
+          if (studentId) void loadData(studentId);
+        }}
+      />
     </PageContainer>
   );
 }

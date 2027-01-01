@@ -19,7 +19,7 @@ export function SessionFeedbackBar() {
   const {
     showFeedback, lastCorrect, currentQ, qIdx, questions, onNext, onRetryQuestion,
     session, studentLevel, activeDomain, selectedIdx, lastSubmittedAnswer,
-    speakFeedback, onStopSpeaking,
+    preloadFeedback, onStopSpeaking,
   } = useSessionContext();
   const { studentId } = useUser();
   const { request } = useApi();
@@ -149,7 +149,7 @@ export function SessionFeedbackBar() {
               <ItemCoachingCard
                 feedback={coach}
                 loading={coachLoading}
-                speakText={speakFeedback}
+                speakText={preloadFeedback}
                 stopSpeaking={onStopSpeaking}
                 nextAction={nextAction}
                 isLast={isLastQuestion}

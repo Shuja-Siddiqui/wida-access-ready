@@ -117,11 +117,15 @@ export interface SessionContextValue {
 
   // ── TTS ───────────────────────────────────────────────────────────────────
   speaking: boolean;
+  paused: boolean;
   ttsLoading: boolean;
+  ttsReady: boolean;
+  onToggleAgentVoice: () => void;
   /** Guy — passages, stems, replay. */
   speakPassage: (text: string) => void;
   /** Jenny — coaching and item feedback. */
   speakFeedback: (text: string) => void;
+  preloadFeedback: (text: string) => void;
   /** Teacher intros then content — same pattern in every domain. */
   speakTaskSession: (
     domain: SessionDomainKey,

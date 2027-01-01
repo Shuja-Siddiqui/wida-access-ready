@@ -1,9 +1,12 @@
+import { useState } from "react";
 import { useParams, useLocation } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useGetStudent, getGetStudentQueryKey } from "@/api-generated";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Edit3, Calendar, AlertCircle } from "lucide-react";
+import { StudentFormDialog } from "@/teacher/components/student-form-dialog";
 import { motion } from "framer-motion";
 import { PageContainer } from "@/components/page-container";
 import { PageBackLink, PageHeader, StudentProfileDescription } from "@/components/page-header";
@@ -18,6 +21,8 @@ export default function TeacherStudentDetail() {
   const { studentId } = useParams<{ studentId: string }>();
   const [, setLocation] = useLocation();
   const { teacherId, teacher } = useAuth();
+  const queryClient = useQueryClient();
+  const [editOpen, setEditOpen] = useState(false);
 
   const { data, isLoading } = useGetStudent(studentId || "", {
     query: { enabled: !!studentId, queryKey: getGetStudentQueryKey(studentId || "") }
@@ -53,9 +58,14 @@ export default function TeacherStudentDetail() {
         }
         actions={
           canManageStudent ? (
-            <Button onClick={() => setLocation(`/teacher/student/${student.id}/scores`)} className="font-bold rounded-xl h-11 px-6 border border-border/40 shadow-sm  hover:-translate-y-1 hover:shadow-sm  active:translate-y-0 active:shadow-sm transition-all">
-              <Edit3 className="w-4 h-4 mr-2" /> Update Scores
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button onClick={() => setEditOpen(true)} className="font-bold rounded-xl h-11 px-6 border border-border/40 shadow-sm  hover:-translate-y-1 hover:shadow-sm  active:translate-y-0 active:shadow-sm transition-all">
+                <Edit3 className="w-4 h-4 mr-2" /> Update profile
+              </Button>
+              <Button onClick={() => setLocation(`/teacher/student/${student.id}/scores`)} variant="outline" className="font-bold rounded-xl h-11 px-6">
+                Update Scores
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -122,6 +132,16 @@ export default function TeacherStudentDetail() {
           * TELPAS proficiency levels are composite estimates based on continuous practice scoring.
         </p>
       )}
+
+      <StudentFormDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        teacherId={teacherId ?? undefined}
+        student={student}
+        onSuccess={() => {
+          void queryClient.invalidateQueries({ queryKey: getGetStudentQueryKey(student.id) });
+        }}
+      />
     </PageContainer>
   );
 }

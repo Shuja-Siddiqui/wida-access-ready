@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import {
   Users, GraduationCap, UserPlus, ChevronRight, Loader2,
   UserCheck, Upload, GraduationCap as GradCap, AlertCircle,
-  CheckCircle2, Info, Flame
+  CheckCircle2, Info, Flame, Pencil
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { customFetch } from "@/api-generated/custom-fetch";
@@ -72,6 +72,10 @@ export default function PrincipalDashboard() {
     hasAllocation: boolean;
   } | undefined;
   const seatsExhausted = seats?.hasAllocation && (seats.seatsRemaining ?? 1) <= 0;
+  // District-purchased seats allotted to this school cover student import.
+  // Do not require the principal to buy a personal Stripe plan.
+  const canImportStudents = hasPlan || Boolean(seats?.hasAllocation);
+  const importGateLoading = planLoading || (!!schoolId && seatQuery.isLoading);
 
   // ── Invite teacher dialog ────────────────────────────────────────────────
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
@@ -83,6 +87,7 @@ export default function PrincipalDashboard() {
 
   // ── Add student dialog ───────────────────────────────────────────────────
   const [addStudentOpen, setAddStudentOpen] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<(typeof students)[0] | null>(null);
 
   // ── Assign teacher dialog ────────────────────────────────────────────────
   const [assignDialogOpen, setAssignDialogOpen] = useState(false);
@@ -179,7 +184,7 @@ export default function PrincipalDashboard() {
           title={school?.name ?? "My School"}
           description={school?.districtName ?? "Manage teachers, students, and seat allocation for your school."}
           actions={
-            <PlanGatedAction hasPlan={hasPlan} isLoading={planLoading} label="Import Students" icon={<Upload className="w-4 h-4" />} variant="outline" className="shadow-sm shrink-0">
+            <PlanGatedAction hasPlan={canImportStudents} isLoading={importGateLoading} label="Import Students" icon={<Upload className="w-4 h-4" />} variant="outline" className="shadow-sm shrink-0">
               <Button
                 onClick={() => {
                   if (seatsExhausted) {
@@ -350,6 +355,21 @@ export default function PrincipalDashboard() {
           onSuccess={() => {
             void invalidate();
             void seatQuery.refetch();
+          }}
+        />
+      )}
+      {teacherId && (
+        <StudentFormDialog
+          open={!!editingStudent}
+          onOpenChange={(open) => {
+            if (!open) setEditingStudent(null);
+          }}
+          teacherId={teacherId}
+          student={editingStudent}
+          onSuccess={() => {
+            void invalidate();
+            void seatQuery.refetch();
+            setEditingStudent(null);
           }}
         />
       )}
@@ -537,6 +557,14 @@ export default function PrincipalDashboard() {
                     <span className="text-sm font-black text-streak-gold flex items-center gap-1"><Flame className="w-4 h-4 fill-streak-gold" /> {s.currentStreak}</span>
                     <span className="text-sm font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-lg">{s.totalXp} XP</span>
                   </div>
+                </button>
+                <button
+                  onClick={() => setEditingStudent(s)}
+                  title="Edit student"
+                  aria-label={`Edit ${s.name}`}
+                  className="flex-shrink-0 w-9 h-9 rounded-xl border border-transparent hover:border-border/20 flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all hover:shadow-sm"
+                >
+                  <Pencil className="w-4 h-4" />
                 </button>
                 <button
                   onClick={() => openAssignDialog(s)}

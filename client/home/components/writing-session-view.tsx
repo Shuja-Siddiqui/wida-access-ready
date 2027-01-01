@@ -7,7 +7,6 @@ import { SessionResponsiveLayout } from "./session-responsive-layout";
 import { SessionTaskCard } from "./session-task-card";
 import { SessionWorkScroll } from "./session-work-scroll";
 import { SESSION_LABEL, sessionScrollArea } from "./session-ui-styles";
-import type { SessionDomainKey } from "./session-ui-styles";
 
 interface WritingSessionViewProps {
   data: Record<string, unknown>;
@@ -22,10 +21,8 @@ interface WritingSessionViewProps {
     loading: boolean;
     tryCount?: number;
   } | null;
-  speakTaskSession: (domain: SessionDomainKey, data: Record<string, unknown>) => void;
   speakFeedback: (text: string) => void;
   onStopSpeaking: () => void;
-  speaking: boolean;
   onContinueProduction: () => void;
   onRetryProduction: () => void;
   qIdx: number;
@@ -45,10 +42,8 @@ export function WritingSessionView({
   setWritingText,
   onSubmitWriting,
   productionReview,
-  speakTaskSession,
   speakFeedback,
   onStopSpeaking,
-  speaking,
   onContinueProduction,
   onRetryProduction,
   qIdx,
@@ -74,9 +69,6 @@ export function WritingSessionView({
         <SessionTaskCard
           domain="writing"
           data={data}
-          speakTaskSession={speakTaskSession}
-          onStopSpeaking={onStopSpeaking}
-          speaking={speaking}
           onWordTap={(word) =>
             setWritingText(writingText ? `${writingText.trimEnd()} ${word}` : word)
           }

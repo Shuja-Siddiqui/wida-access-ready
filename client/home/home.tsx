@@ -149,15 +149,21 @@ export default function Home() {
   // ─── TTS / STT ────────────────────────────────────────────────────────────
   const {
     isSpeaking: speaking,
+    isPaused: paused,
+    isTtsReady: ttsReady,
     isLoadingTts: ttsLoading,
     speakPassage,
     speakFeedback,
+    preloadFeedback,
     speakTaskSession,
+    preloadTaskSession,
     speakQuestion,
     speakListeningQuestion,
+    preloadListeningQuestion,
     speakWritingSession,
     speakSpeakingSession,
     stopSpeaking,
+    toggleSpeaking,
   } = useSpokenContent({ onEnd: () => setListenedOnce(true) });
 
   const {
@@ -175,7 +181,7 @@ export default function Home() {
     resetTranscript: resetSttTranscript,
   } = useSpeechToText();
 
-  // Auto-play task content — writing/speaking once per session; listening/reading per question (below).
+  // Preload task voice — play starts only when the student taps Play.
   const autoPlaySessionRef = useRef<string | null>(null);
   const spokenListenKeyRef = useRef<string | null>(null);
 
@@ -190,9 +196,8 @@ export default function Home() {
 
     autoPlaySessionRef.current = sessionId;
 
-    // Multi-question listening: qIdx effect reads passage + each question.
-    // L1–2 tap sessions use ImageLibrarySession's own auto-play.
-    // Reading: instructions only (student reads passage on screen).
+    // Multi-question listening: qIdx effect loads passage + each question.
+    // L1–2 tap sessions use ImageLibrarySession's own preload.
     const questionCount = Array.isArray((data as { questions?: unknown[] }).questions)
       ? (data as { questions: unknown[] }).questions.length
       : 0;
@@ -201,15 +206,15 @@ export default function Home() {
       || (kind === "image_library" && (data as { useTapMode?: boolean }).useTapMode !== false);
     if (kind === "listening" && (questionCount > 0 || tapMode)) return;
     if (kind === "reading") {
-      speakTaskSession("reading", data as Record<string, unknown>);
+      preloadTaskSession("reading", data as Record<string, unknown>);
       return;
     }
 
-    speakTaskSession(kind as "listening" | "speaking" | "writing", data as Record<string, unknown>);
+    preloadTaskSession(kind as "listening" | "speaking" | "writing", data as Record<string, unknown>);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.sessionId, view]);
 
-  // Listening only: auto-read passage on Q1, then each new question stem on advance.
+  // Listening only: load passage on Q1, then each new question stem on advance.
   useEffect(() => {
     if (!session || view !== "session") return;
     const kind = session.content?.type;
@@ -227,7 +232,7 @@ export default function Home() {
     const questionText = sessionQuestions[qIdx]?.question?.trim() ?? "";
     spokenListenKeyRef.current = listenKey;
 
-    speakListeningQuestion(data as Record<string, unknown>, qIdx, questionText);
+    preloadListeningQuestion(data as Record<string, unknown>, qIdx, questionText);
 
     return () => {
       if (spokenListenKeyRef.current === listenKey) {
@@ -541,7 +546,7 @@ export default function Home() {
     stopSpeaking();
     if (session?.content?.type === "listening") {
       const questionText = questions[qIdx]?.question?.trim() ?? "";
-      speakListeningQuestion(
+      preloadListeningQuestion(
         session.content.data as Record<string, unknown>,
         qIdx,
         questionText,
@@ -660,13 +665,15 @@ export default function Home() {
         studentId={studentId ?? undefined}
         sessionId={session.sessionId}
         level={Number(session.levelStart ?? 1)}
-        speakListeningQuestion={speakListeningQuestion}
-        speakTaskSession={speakTaskSession}
-        speakQuestion={speakQuestion}
+        preloadListeningQuestion={preloadListeningQuestion}
         speakFeedback={speakFeedback}
+        preloadFeedback={preloadFeedback}
         isSpeaking={speaking}
+        isPaused={paused}
+        isTtsReady={ttsReady}
         isLoadingTts={ttsLoading}
         stopSpeaking={stopSpeaking}
+        onToggleAgentVoice={toggleSpeaking}
         onComplete={(imageAnswers) => {
           stopSpeaking();
           answersRef.current = imageAnswers;
@@ -698,9 +705,13 @@ export default function Home() {
       onNext:        handleNext,
       onRetryQuestion: handleRetryQuestion,
       speaking,
+      paused,
       ttsLoading,
+      ttsReady,
+      onToggleAgentVoice: toggleSpeaking,
       speakPassage,
       speakFeedback,
+      preloadFeedback,
       speakTaskSession,
       speakQuestion,
       speakListeningQuestion,

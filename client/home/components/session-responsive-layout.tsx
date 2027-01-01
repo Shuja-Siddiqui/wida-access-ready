@@ -43,8 +43,8 @@ export function SessionResponsiveLayout({
       ? true
       : domain === "speaking" || domain === "listening" || domain === "reading";
 
-  /** Smaller reference photo — more room for passage + two questions on reading/listening. */
-  const compactImage = domain === "reading" || domain === "listening";
+  /** Smaller reference photo on reading so the passage stays readable. Listening keeps a large picture. */
+  const compactImage = domain === "reading" && !imageOnlyReference;
 
   return (
     <div
@@ -79,6 +79,7 @@ export function SessionResponsiveLayout({
             domain={domain}
             label={referenceLabel}
             compact={compactImage}
+            large={imageOnlyReference || domain === "listening"}
             className={cn(
               "shrink-0",
               imageOnlyReference && "lg:sticky lg:top-0",

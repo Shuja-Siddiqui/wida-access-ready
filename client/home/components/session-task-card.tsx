@@ -1,7 +1,5 @@
 import { BookOpen, Headphones, MessageCircle, PenLine, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { buildSessionTaskSpeechSegments, sessionTaskSpeechPreview } from "@/lib/session-task-speech";
-import { ListenAgainButton } from "./listen-again-button";
 import { SESSION_LABEL, SESSION_THEMES, type SessionDomainKey } from "./session-ui-styles";
 
 const DOMAIN_META: Record<
@@ -42,28 +40,14 @@ const DOMAIN_META: Record<
 export function SessionTaskCard({
   domain,
   data,
-  speakTaskSession,
-  onStopSpeaking,
-  speaking,
   onWordTap,
   onFrameTap,
-  onListen,
-  listenLabel,
   className,
 }: {
   domain: SessionDomainKey;
   data: Record<string, unknown>;
-  speakTaskSession: (
-    domain: SessionDomainKey,
-    data: Record<string, unknown>,
-    options?: { question?: string },
-  ) => void;
-  onStopSpeaking: () => void;
-  speaking: boolean;
   onWordTap?: (word: string) => void;
   onFrameTap?: (frame: string) => void;
-  onListen?: () => void;
-  listenLabel?: string;
   className?: string;
 }) {
   const theme = SESSION_THEMES[domain];
@@ -91,7 +75,6 @@ export function SessionTaskCard({
     (typeof data.scaffold === "string" ? data.scaffold.trim() : "")
     || (typeof data.sentenceFrame === "string" ? data.sentenceFrame.trim() : "")
     || (typeof data.sentence_frame === "string" ? data.sentence_frame.trim() : "");
-  const hasSpeech = buildSessionTaskSpeechSegments(domain, data).length > 0;
 
   return (
     <div className={cn("flex flex-col gap-4 min-w-0", className)}>
@@ -119,7 +102,7 @@ export function SessionTaskCard({
         <div className="space-y-1.5">
           <p className={SESSION_LABEL}>{meta.storyLabel}</p>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            The passage is audio only — it is not shown as text. Use Listen again as often as you need.
+            The passage is audio only — it is not shown as text. Use Play or Listen again as often as you need.
           </p>
         </div>
       )}
@@ -188,21 +171,6 @@ export function SessionTaskCard({
             </p>
           </div>
         )
-      )}
-
-      {hasSpeech && (
-        <ListenAgainButton
-          onListen={onListen ?? (() => speakTaskSession(domain, data))}
-          onStop={onStopSpeaking}
-          speaking={speaking}
-          domain={domain}
-          label={listenLabel}
-          className="self-start"
-          aria-label={
-            listenLabel
-            ?? `Listen again: ${sessionTaskSpeechPreview(domain, data).slice(0, 80)}`
-          }
-        />
       )}
     </div>
   );

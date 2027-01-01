@@ -1331,7 +1331,11 @@ export const getUpdateStudentUrl = (studentId: string,) => {
 }
 
 /**
- * @summary Update student info
+ * Updates a student's profile. The student may update their own name,
+ * grade band, home language, and photo. Teachers, parents, principals,
+ * district admins, and super admins who can access the student may also
+ * update email, password, and per-domain scores.
+ * @summary Update student profile
  */
 export const updateStudent = async (studentId: string,
     updateStudentBody: UpdateStudentBody, options?: Parameters<typeof customFetch>[1]): Promise<Student> => {
@@ -1381,7 +1385,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateStudentMutationError = ErrorType<unknown>
 
     /**
- * @summary Update student info
+ * @summary Update student profile
  */
 export const useUpdateStudent = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateStudent>>, TError,{studentId: string;data: BodyType<UpdateStudentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -1403,6 +1407,9 @@ export const getDeleteStudentUrl = (studentId: string,) => {
 }
 
 /**
+ * Hard-deletes the student row and related session/level data. Allowed for the
+ * student's guardian (teacher profile), principals for students in their school,
+ * district admins for students in their district, and super admins. No request body.
  * @summary Delete a student and all related records
  */
 export const deleteStudent = async (studentId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -3692,7 +3699,10 @@ export const getUnlinkTeacherFromSchoolUrl = (schoolId: string,
 }
 
 /**
- * @summary Remove a teacher from a school
+ * Clears the staff member's school link (profile.school_id). Allowed for the
+ * principal of that school and for district admins whose district owns the school.
+ * No request body. Use PATCH .../active to deactivate login (district admin).
+ * @summary Remove a teacher or principal from a school
  */
 export const unlinkTeacherFromSchool = async (schoolId: string,
     teacherId: string, options?: Parameters<typeof customFetch>[1]): Promise<UnlinkTeacherFromSchool200> => {
@@ -3742,7 +3752,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UnlinkTeacherFromSchoolMutationError = ErrorType<void>
 
     /**
- * @summary Remove a teacher from a school
+ * @summary Remove a teacher or principal from a school
  */
 export const useUnlinkTeacherFromSchool = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlinkTeacherFromSchool>>, TError,{schoolId: string;teacherId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
